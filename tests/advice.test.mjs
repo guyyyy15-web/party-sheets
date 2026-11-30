@@ -138,10 +138,11 @@ test('a path whose subclass is an expansion falls back to a core one when expans
   assert.ok(!classById(c).subclasses.find((s) => s.id === Object.keys(rec)[0]).expansion)
 })
 
-test('backgrounds: all 16 of the 2024 rules, each with 3 abilities, a real origin feat, 2 real skills, a tool, an icon', async () => {
+test('backgrounds: all 16 of the 2024 rules + 4 homebrew, each with 3 abilities, a real origin feat, 2 real skills, a tool, an icon', async () => {
   const { BACKGROUNDS } = await import('../src/content/backgrounds.js')
   const { ICONS } = await import('../src/content/icons-data.js')
-  assert.equal(BACKGROUNDS.length, 16)
+  assert.equal(BACKGROUNDS.length, 20)
+  assert.equal(BACKGROUNDS.filter((b) => /^Homebrew/.test(b.source)).length, 4)
   for (const b of BACKGROUNDS) {
     assert.equal(b.abilities.length, 3, b.id); assert.ok(b.abilities.every((a) => ABIL.includes(a)), b.id)
     assert.equal(featById(b.feat)?.category, 'origin', `${b.id}: feat ${b.feat}`)
