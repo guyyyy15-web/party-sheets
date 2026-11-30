@@ -72,6 +72,10 @@ answer in Hebrew. GitHub Pages serves `main` (repo root, no CI build). The PRD i
   Touched, Ritual Caster, Telepathic, Telekinetic pick real spells (choices of kind `spell`; options read the feature's
   own picks via `c.own(key)`, a background's `featChoice` fixes Magic Initiate's list). `d.featSpells` carry their own
   ability, DC, attack and free-cast resource; the Spells tab shows them under "From feats" (also for non-casters).
+- Changing scores and skills after the hero is made (Guy, 2026-11-30; `src/ui/edit-stats.jsx`): ✎ Change on the Checks
+  tab (and "Change scores" in an ability's math sheet). Stored as choices: base `ch.scores`, `ch.scoreBonus` { STR: n }
+  (shown as "Your change", total 1–30) and `ch.skillEdits` { id: 'none' | 'prof' | 'expertise' }, which win over class,
+  background and feats in `derive()` (an added skill's source is "Added by you"). "Undo my changes" clears skillEdits.
 - Advantage is tracked per character (`state.edge`: + advantage, − disadvantage, the sheet's tracker). While it isn't
   0, every d20 roll first asks whether it applies (app.jsx `askEdge`); there is no global Advantage switch.
 - "Start my turn" (`src/ui/turn.jsx`): move → pick an attack or cantrip → roll to hit → Hit/Miss (crit/NAT 1 handled)

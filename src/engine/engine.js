@@ -98,6 +98,11 @@ function computeScores(ch, features) {
     else if (pick.type === 'feat' && pick.ability) plus(pick.ability, 1, label, featById(pick.feat)?.category === 'epic' ? 30 : 20)
   }
   for (const f of features) for (const e of f.effects || []) if (e.type === 'score') plus(e.ability, e.value, f.name, e.max || 20)
+  // the player's own change (an item, a blessing, a DM's call): ch.scoreBonus { STR: 2, … }, edited on the sheet
+  for (const a of ABILITIES) {
+    const n = Math.trunc(Number(ch.scoreBonus?.[a]) || 0)
+    if (n) { out[a].total = Math.max(1, Math.min(30, out[a].total + n)); out[a].sources.push({ label: 'Your change', value: n, kind: n > 0 ? 'bonus' : 'penalty' }) }
+  }
   for (const a of ABILITIES) out[a].mod = abilityMod(out[a].total)
   return out
 }
@@ -190,6 +195,12 @@ export function derive(input) {
       const options = call(choice.options, ctx) || []
       for (const id of picked) for (const e of options.find((o) => o.id === id)?.effects || []) effects.push({ ...e, from: f.name })
     }
+  }
+  // the player's own skill edits win: ch.skillEdits { id: 'none' | 'prof' | 'expertise' }, edited on the sheet
+  for (const [id, v] of Object.entries(ch.skillEdits || {})) {
+    if (!SKILLS.some((x) => x.id === id)) continue
+    if (v === 'none') { skillProf.delete(id); expertise.delete(id) }
+    if (v === 'prof' || v === 'expertise') { if (!skillProf.has(id)) addSkill(id, 'Added by you'); if (v === 'prof') expertise.delete(id); else expertise.add(id) }
   }
   const active = effects.filter((e) => !e.when || e.when(ctx))
   for (const e of active) if (e.type === 'prof') for (const a of e.saves || []) saveProf.add(a)

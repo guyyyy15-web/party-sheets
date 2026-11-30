@@ -6,6 +6,7 @@ import { ABILITIES, ABILITY_NAMES, ARMOR, WEAPONS, armorById, weaponById, MASTER
 import { SourcesSheet, Sheet, Stepper, signed, Num, Breakdown, Legend, themeOf, GameIcon } from './common.jsx'
 import { ChoicesStep, Portrait } from './wizard.jsx'
 import { LookSheet } from './avatar.jsx'
+import { ScoresEditor, SkillsEditor } from './edit-stats.jsx'
 import { LiveAvatar, TONE_WORD } from './live-avatar.jsx'
 import { avatarState } from '../engine/avatar-state.js'
 import { SyncBadge } from './rooms.jsx'
@@ -42,6 +43,7 @@ export function CharacterSheet({ ch, setCh, roll, mode, setMode, onBack, onDelet
   const [shortRest, setShortRest] = useState(false)
   const [condOpen, setCondOpen] = useState(false)
   const [lookOpen, setLookOpen] = useState(false)
+  const [editing, setEditing] = useState(null) // 'scores' | 'skills'
   // (a buff that raised max HP and ended leaves current HP at the new max)
   const hp = Math.min(ch.state.hp ?? d.hp.value, d.hp.value)
   // every state change goes through here: when concentration ends or changes, the caster's buffs end everywhere
@@ -187,17 +189,19 @@ export function CharacterSheet({ ch, setCh, roll, mode, setMode, onBack, onDelet
       {tab === 'turn' && <TurnTab d={d} ch={ch} setCh={setCh} roll={roll} mode={mode} setMode={setMode} used={used} spend={spend} setState={setState} hp={hp} show={show} setTerm={setTerm} onSpells={() => setTab('spells')} fight={fight} guideReq={guideReq} />}
       {tab === 'spells' && d.spellcasting && <SpellsTab key={spellPick ? 'pick' : 'tab'} openPicker={spellPick} onPickerClosed={() => setSpellPick(false)} d={d} ch={ch} setCh={setCh} setState={setState} roll={roll} mode={mode} show={show} fight={fight} hp={hp} />}
       {tab === 'spells' && d.featSpells.length > 0 && <FeatSpells d={d} ch={ch} setState={setState} roll={roll} mode={mode} fight={fight} hp={hp} />}
-      {tab === 'checks' && <ChecksTab d={d} roll={roll} mode={mode} show={show} />}
+      {tab === 'checks' && <ChecksTab d={d} roll={roll} mode={mode} show={show} onEdit={setEditing} />}
       {tab === 'features' && <FeaturesTab d={d} />}
       {tab === 'gear' && <GearTab d={d} ch={ch} setCh={setCh} onTerm={setTerm} roll={roll} hp={hp} />}
       {tab === 'notes' && <textarea className="input notes" value={ch.notes} placeholder="Backstory, NPCs, loot, plans…" onChange={(e) => setCh({ ...ch, notes: e.target.value })} aria-label="Notes" />}
       </div>
       </div>
 
-      {sources && <SourcesSheet {...sources} onClose={() => setSources(null)}>{TITLE_TERM[sources.title] && termById(TITLE_TERM[sources.title]) && <p className="term-text small">{termById(TITLE_TERM[sources.title]).text} <button className="linkish" onClick={() => { const t = TITLE_TERM[sources.title]; setSources(null); setTerm(t) }}>More</button></p>}</SourcesSheet>}
+      {sources && <SourcesSheet {...sources} onClose={() => setSources(null)}>{TITLE_TERM[sources.title] && termById(TITLE_TERM[sources.title]) && <p className="term-text small">{termById(TITLE_TERM[sources.title]).text} <button className="linkish" onClick={() => { const t = TITLE_TERM[sources.title]; setSources(null); setTerm(t) }}>More</button></p>}{/ score$/.test(sources.title) && <button className="btn ghost small edit-btn" onClick={() => { setSources(null); setEditing('scores') }}>✎ Change scores</button>}</SourcesSheet>}
       {term && <TermCard id={term} ch={ch} onClose={() => setTerm(null)} onOpen={setTerm} onWear={(armor) => setCh({ ...ch, equipment: { ...ch.equipment, armor } })} />}
       {shortRest && <ShortRest ch={ch} setCh={setCh} roll={roll} onClose={() => setShortRest(false)} />}
       {lookOpen && <LookSheet ch={ch} setCh={setCh} onClose={() => setLookOpen(false)} />}
+      {editing === 'scores' && <ScoresEditor ch={ch} setCh={setCh} d={d} onClose={() => setEditing(null)} />}
+      {editing === 'skills' && <SkillsEditor ch={ch} setCh={setCh} d={d} onClose={() => setEditing(null)} />}
       {condOpen && <ConditionsSheet d={d} ch={ch} setState={setState} onClose={() => setCondOpen(false)} onTerm={(id) => { setCondOpen(false); setTerm(id) }} />}
       {hpOpen && <HpSheet d={d} ch={ch} hp={hp} setState={setState} onClose={() => setHpOpen(false)} roll={roll} />}
       {levelUp && <LevelUp ch={ch} setCh={setCh} start={levelUp} roll={roll} onClose={() => setLevelUp(false)} onSpells={() => { setLevelUp(false); setTab('spells'); setSpellPick(true) }} />}
@@ -309,10 +313,10 @@ function TurnTab({ d, ch, setCh, roll, mode, setMode, used, spend, setState, hp,
   )
 }
 
-function ChecksTab({ d, roll, mode, show }) {
+function ChecksTab({ d, roll, mode, show, onEdit }) {
   return (
     <section>
-      <h2 className="sec">Abilities and saves</h2>
+      <h2 className="sec">Abilities and saves <button className="btn ghost small edit-btn" onClick={() => onEdit('scores')} aria-label="Change ability scores">✎ Change</button></h2>
       <div className="abil-cards">
         {ABILITIES.map((a) => (
           <div key={a} className="abil-card">
@@ -322,7 +326,7 @@ function ChecksTab({ d, roll, mode, show }) {
           </div>
         ))}
       </div>
-      <h2 className="sec">Skills <span className="muted small">Passive Perception {d.passivePerception}</span></h2>
+      <h2 className="sec">Skills <span className="muted small">Passive Perception {d.passivePerception}</span><button className="btn ghost small edit-btn" onClick={() => onEdit('skills')} aria-label="Change skill proficiencies">✎ Change</button></h2>
       <ul className="skills">
         {d.skills.map((s) => (
           <li key={s.id}><button onClick={() => roll({ kind: 'd20', label: s.name, bonus: s.value, mode, parts: s.parts, adv: d.checkAdv[s.ability], rule: 'skill' })}>

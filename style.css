@@ -788,3 +788,18 @@ button.fight-banner { flex-direction: row; align-items: center; min-height: 48px
 .recap-heroes img { border-radius: 50%; width: 40px; height: 40px; flex: none; } .recap-heroes small { display: block; color: var(--muted); }
 .fight-banner.over { border-color: var(--accent); }
 .recap-wrap { margin: 8px 0 20px; }
+/* change scores and skills after the hero is made (edit-stats.jsx) */
+.sec .edit-btn { margin-inline-start: auto; text-transform: none; letter-spacing: 0; font-size: 14px; min-height: 44px; }
+.sheet .edit-btn { margin: 4px 0 10px; min-height: 44px; }
+.edit-scores, .edit-skills { list-style: none; margin: 8px 0 14px; padding: 0; display: grid; gap: 8px; }
+.edit-scores li { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+.edit-scores .es-name { grid-column: 1 / -1; display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+.edit-scores .es-part { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.edit-scores .es-part > span:first-child { color: var(--muted); font-size: 14px; }
+.edit-scores .es-total { grid-column: 2; grid-row: 2 / span 2; display: flex; flex-direction: column; align-items: center; min-width: 52px; }
+.edit-scores .es-total b { font-size: 24px; }
+.edit-scores .es-total span { color: var(--muted); }
+.edit-skills li { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 8px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+.edit-skills .seg.tight { margin: 0; gap: 4px; flex-wrap: nowrap; }
+.edit-skills .seg.tight button { flex: none; width: 44px; padding: 0; font-size: 13px; }
+.edit-skills .sk-total { min-width: 2.2em; text-align: end; }
