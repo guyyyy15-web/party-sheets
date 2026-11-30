@@ -34,6 +34,12 @@ async function buildHero(p, { name, cls, species, bg, method, picks }) {
   await p.click(`.card:has-text("${species}")`)
   for (const pk of picks.species || []) await p.click(`.panel .card:has-text("${pk}")`)
   await p.click('.wiz-foot button')
+  if (!buildHero.homebrew) {
+    buildHero.homebrew = true
+    const hb = p.locator('.card:has(.opt-name:text-is("Horizon Walker"))')
+    ok((await p.locator('.card .src-tag:text-is("Homebrew")').count()) === 4, 'wizard: 4 homebrew backgrounds, each tagged Homebrew')
+    await hb.scrollIntoViewIfNeeded(); await hb.screenshot({ path: `${shots}/02a-homebrew-background.png` })
+  }
   await p.click(`.card:has-text("${bg}")`)
   for (const pk of picks.bg || []) await p.click(`.panel .card:has(.opt-name:text-is("${pk}"))`)
   await p.click('button:has-text("+2 and +1")')

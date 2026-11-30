@@ -13,6 +13,9 @@ answer in Hebrew. GitHub Pages serves `main` (repo root, no CI build). The PRD i
   tag), and every official expansion subclass (`src/content/ext-subclasses-*.js`, `expansion: true`, tagged with its
   book; older ones follow the 2024 rule: features below level 3 arrive at 3). Never paste book text or flavor text;
   summaries say what it does, with the numbers.
+- Homebrew (Guy's table, 2026-11-30): 4 backgrounds from "Plane Themes Backgrounds" (Scientist, Wayfarer Guildmember,
+  Horizon Walker, Multiversal Envoy) in `src/content/backgrounds.js`, `source: 'Homebrew: Plane Themes'`, shown with a
+  Homebrew tag, open to everyone. New homebrew gets a `Homebrew: …` source and a SHORT entry in `src/ui/common.jsx`.
 - Look (release 1 of the plan in the Claude doc "Tavern Table — next update plan", Guy approved 2026-11-25): a tavern
   at night palette, fonts Cinzel (titles) / Atkinson Hyperlegible (text) / JetBrains Mono (numbers) from Google Fonts
   (the service worker keeps them for offline). Names in an adventurous fantasy tone, not high English: the Tavern
