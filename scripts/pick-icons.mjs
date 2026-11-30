@@ -45,6 +45,7 @@ const WANT = {
 // the SRD creatures' pictures (src/content/monsters.js): every icon they use, under g.<name>
 const { MONSTERS } = await import('../src/content/monsters.js')
 for (const m of MONSTERS) WANT[m.icon] = [m.icon.slice(2)]
+for (const m of JSON.parse(fs.readFileSync(new URL('../bestiary.json', import.meta.url), 'utf8')).creatures) WANT[m.icon] = [m.icon.slice(2)]
 const out = {}, miss = []
 for (const [k, cands] of Object.entries(WANT)) {
   const hit = cands.find((n) => icons[n])

@@ -11,9 +11,12 @@ import { spellById } from '../content/spells.js'
 import { buffLabel } from '../engine/buffs.js'
 import { Portrait } from './wizard.jsx'
 import { LiveAvatar } from './live-avatar.jsx'
-import { fetchRoom, fetchEncounter, putEncounter, runnerPatch, sendInitiative, sendClaim, roomById as roomOf } from './sync.js'
-import { setLook, ENEMY_ICONS, ENEMY_COLORS, endFight, logHitPc, log as logFight } from '../encounter-core.js'
-import { MONSTERS, monsterById } from '../content/monsters.js'
+import { fetchRoom, fetchEncounter, putEncounter, runnerPatch, sendInitiative, sendClaim, roomById as roomOf, fetchCreatures, putCreature, deleteCreature } from './sync.js'
+import { setLook, endFight, logHitPc, log as logFight, setMods, setSide } from '../encounter-core.js'
+import { monsterById } from '../content/monsters.js'
+import { creatureById, loadBooks } from './bestiary.js'
+import { withMods } from '../creature-core.js'
+import { AddCreatures, CreatureEditor, LookFields } from './creatures.jsx'
 import { GameIcon } from './common.jsx'
 import { rollD20With, rollDice } from '../dice.js'
 import { RecapCard } from './recap.jsx'
@@ -40,6 +43,9 @@ export function InitiativeView({ room, onBack }) {
   const [editInit, setEditInit] = useState(null)
   const [pcHp, setPcHp] = useState(null)
   const [pcCond, setPcCond] = useState(null)
+  const [mine, setMine] = useState([]) // the table's own creatures
+  const [editing, setEditing] = useState(null) // { creature, isNew }
+  const [, setBooks] = useState(0)
   const busy = useRef(0)
   const encRef = useRef(null)
   encRef.current = enc
@@ -53,6 +59,12 @@ export function InitiativeView({ room, onBack }) {
     } catch (e) { setErr(e.status === 0 ? 'Offline. Showing the last known fight.' : e.status === 403 ? 'This link no longer runs the initiative. Ask the DM for the new one.' : e.message) }
   }, [room])
   useEffect(() => { load(); const t = setInterval(() => { if (!document.hidden) load() }, POLL_MS); return () => clearInterval(t) }, [load])
+  useEffect(() => { fetchCreatures(room).then(setMine).catch(() => {}) }, [room.id])
+  // a creature from the open books needs the library for its stat block
+  const needBooks = (enc?.data?.combatants || []).some((c) => c.monster && !c.monster.startsWith('my.') && !monsterById(c.monster))
+  useEffect(() => { if (needBooks) loadBooks().then(() => setBooks((n) => n + 1)).catch(() => {}) }, [needBooks])
+  const saveCreature = async (c) => { const saved = await putCreature(room, c); setMine((l) => [saved, ...l.filter((x) => x.id !== saved.id)]); setEditing(null) }
+  const dropCreature = async (id) => { await deleteCreature(room, id); setMine((l) => l.filter((x) => x.id !== id)); setEditing(null) }
 
   /** Change the fight: shown at once, then saved; if someone changed it meanwhile, the same change on theirs. */
   const change = async (fn) => {
@@ -113,7 +125,7 @@ export function InitiativeView({ room, onBack }) {
         <>
           <div className="init-bar">
             <span className="grow"><b>Round {data.round}</b>{current ? <> · <span className="muted">turn:</span> <b>{current.name}</b></> : <span className="muted"> · not started</span>}</span>
-            <button className="btn ghost small" onClick={() => setAdding(true)}>+ Enemies</button>
+            <button className="btn ghost small" onClick={() => setAdding(true)}>+ Creatures</button>
           </div>
           {(data.claims || []).length > 0 && (
             <div className="claims" role="region" aria-label="Damage to confirm">
@@ -143,15 +155,15 @@ export function InitiativeView({ room, onBack }) {
               const conds = p ? p.conditions.map(condName) : (c.conditions || []).map(condName)
               const down = p ? p.hp === 0 : c.dead
               return (
-                <li key={c.id} className={`init-row ${c.kind} ${c.color ? `ec-${c.color}` : ''} ${data.turn === c.id ? 'now' : ''} ${down ? 'down' : ''}`}>
+                <li key={c.id} className={`init-row ${c.kind} ${c.side === 'ally' ? 'ally' : ''} ${c.color ? `ec-${c.color}` : ''} ${data.turn === c.id ? 'now' : ''} ${down ? 'down' : ''}`}>
                   <button className={`init-num ${c.init == null ? 'empty' : ''}`} onClick={() => setEditInit(c.id)} aria-label={`${c.name}: initiative ${c.init ?? 'not rolled'}. Change it`}>{c.init ?? '?'}</button>
                   {p && <LiveAvatar ch={p.ch} d={p.d} size={44} myTurn={data.turn === c.id} />}
                   <button className="init-main" onClick={() => (p ? setPcHp(c.charId) : setOpen(c.id))}>
-                    <span className="init-name"><EnemyPic c={c} />{!c.monster && c.icon && <span className="e-icon" aria-hidden>{c.icon}</span>}<b>{c.name}</b>{c.kind === 'pc' ? <span className="tag-pc">player</span> : null}{down && <span className="tag-down">{p ? 'down' : 'fell'}</span>}{!down && c.hp && (c.dmg || 0) >= c.hp ? <span className="tag-looks down">0 HP: fell?</span> : null}</span>
+                    <span className="init-name"><EnemyPic c={c} />{!c.monster && c.icon && <span className="e-icon" aria-hidden>{c.icon}</span>}<b>{c.name}</b>{c.kind === 'pc' ? <span className="tag-pc">player</span> : c.side === 'ally' ? <span className="tag-ally">ally</span> : null}{c.mods ? <span className="tag-pc">adjusted</span> : null}{down && <span className="tag-down">{p ? 'down' : 'fell'}</span>}{!down && c.hp && (c.dmg || 0) >= c.hp ? <span className="tag-looks down">0 HP: fell?</span> : null}</span>
                     {c.note && <span className="e-note small">{c.note}</span>}
                     <span className="init-sub muted small">
                       {p && <>AC {p.ac} · </>}
-                      {p ? <>HP {p.hp}/{p.max}{p.temp ? ` +${p.temp}` : ''}</> : c.hp ? <>HP <b className="mono">{Math.max(0, c.hp - (c.dmg || 0))}</b>/{c.hp} <span className="muted">(you only)</span></> : <>Damage taken <b className="mono">{c.dmg || 0}</b></>}
+                      {p ? <>HP {p.hp}/{p.max}{p.temp ? ` +${p.temp}` : ''}</> : c.hp ? <>HP <b className="mono">{Math.max(0, c.hp - (c.dmg || 0))}</b>/{c.hp} {c.side !== 'ally' && <span className="muted">(you only)</span>}</> : <>Damage taken <b className="mono">{c.dmg || 0}</b></>}
                       {p && p.hp === 0 && <> · saves {p.deathSaves.ok || 0}✓ {p.deathSaves.fail || 0}✗</>}
                       {conds.length > 0 && <> · {conds.join(', ')}</>}
                     </span>
@@ -169,11 +181,18 @@ export function InitiativeView({ room, onBack }) {
         </>
       )}
 
-      {adding && <AddEnemies onClose={() => setAdding(false)} onAdd={(g) => { change((e) => addGroup(e, g)); setAdding(false) }} />}
+      {adding && !editing && <AddCreatures mine={mine} onClose={() => setAdding(false)} onAdd={(g) => { change((e) => addGroup(e, g)); setAdding(false) }} onEdit={(creature, isNew) => setEditing({ creature, isNew })} />}
+      {editing && <CreatureEditor key={editing.creature.id} creature={editing.creature} isNew={editing.isNew} onClose={() => setEditing(null)} onSave={saveCreature} onDelete={dropCreature} />}
       {editInit && data && <InitNumber c={data.combatants.find((x) => x.id === editInit)} onClose={() => setEditInit(null)} onRemove={() => { change((e) => remove(e, editInit)); setEditInit(null) }}
         onSet={(v) => { const c = data.combatants.find((x) => x.id === editInit); if (c?.kind === 'pc') sendInitiative(room, c.charId, v).then((j) => setEnc({ rev: j.rev, data: j.data })).catch(() => change((e) => setInit(e, editInit, v))); else change((e) => setInit(e, editInit, v)); setEditInit(null) }} />}
-      {sel && <EnemySheet key={sel.id} c={sel} kin={data.combatants.filter((x) => x.kind === 'npc' && x.group === sel.group).length} onClose={() => setOpen(null)} change={(fn) => change((e) => fn(e))}
-        heroes={data.combatants.filter((x) => x.kind === 'pc').map((x) => ({ ...x, view: pcs.get(x.charId) })).filter((x) => x.view)} hitHero={(h, amount, crit) => { pcAct(h.charId, { hp: Math.max(0, h.view.hp - amount) }); change((e) => logHitPc(e, sel.id, h.id, amount, crit)) }} />}
+      {sel && <EnemySheet key={sel.id} c={sel} mine={mine} kin={data.combatants.filter((x) => x.kind === 'npc' && x.group === sel.group).length} onClose={() => setOpen(null)} change={(fn) => change((e) => fn(e))}
+        targets={sel.side === 'ally'
+          ? data.combatants.filter((x) => x.kind === 'npc' && x.side !== 'ally' && !x.dead)
+          : [...data.combatants.filter((x) => x.kind === 'pc').map((x) => ({ ...x, view: pcs.get(x.charId) })).filter((x) => x.view), ...data.combatants.filter((x) => x.kind === 'npc' && x.side === 'ally' && !x.dead)]}
+        hit={(t, amount, crit) => {
+          if (t.kind === 'pc') { pcAct(t.charId, { hp: Math.max(0, t.view.hp - amount) }); change((e) => logHitPc(e, sel.id, t.id, amount, crit)) }
+          else change((e) => hurt(e, t.id, amount, sel.id))
+        }} />}
       {pcHp && pcSel(pcHp) && <HpSheet d={pcSel(pcHp).d} ch={pcSel(pcHp).ch} hp={pcSel(pcHp).hp} setState={(s) => pcAct(pcHp, s)} onClose={() => setPcHp(null)} />}
       {pcCond && pcSel(pcCond) && <ConditionsSheet d={pcSel(pcCond).d} ch={pcSel(pcCond).ch} setState={(s) => pcAct(pcCond, s)} onClose={() => setPcCond(null)} />}
     </main>
@@ -212,58 +231,8 @@ function InitNumber({ c, onSet, onClose, onRemove }) {
   )
 }
 
-/** An enemy's look: an icon, a color, a short note everyone sees (to tell them apart: "red cloak", "the boss"). */
-function LookPicker({ look, set }) {
-  return (
-    <div className="look-pick">
-      <span className="field-label">Icon</span>
-      <div className="e-icons" role="group" aria-label="Icon">
-        <button className={`e-icon-btn ${!look.icon ? 'on' : ''}`} aria-pressed={!look.icon} onClick={() => set({ icon: null })} aria-label="No icon">–</button>
-        {ENEMY_ICONS.map((i) => <button key={i} className={`e-icon-btn ${look.icon === i ? 'on' : ''}`} aria-pressed={look.icon === i} aria-label={`Icon ${i}`} onClick={() => set({ icon: i })}>{i}</button>)}
-      </div>
-      <span className="field-label">Color</span>
-      <div className="e-colors" role="group" aria-label="Color">
-        <button className={`e-color none ${!look.color ? 'on' : ''}`} aria-pressed={!look.color} onClick={() => set({ color: null })} aria-label="No color">–</button>
-        {ENEMY_COLORS.map((c) => <button key={c} className={`e-color ec-${c} ${look.color === c ? 'on' : ''}`} aria-pressed={look.color === c} aria-label={`Color ${c}`} onClick={() => set({ color: c })} />)}
-      </div>
-      <label className="field"><span>Note (everyone sees it)</span><input className="input" value={look.note || ''} maxLength={40} placeholder="red cloak, the boss, on the roof…" onChange={(e) => set({ note: e.target.value })} /></label>
-    </div>
-  )
-}
-
-/** Enemies of one kind: a name, how many, their initiative bonus, and their look. */
-function AddEnemies({ onAdd, onClose }) {
-  const [g, setG] = useState({ name: '', count: 1, bonus: 0, each: false, icon: null, color: null, note: '', monster: null, hpMode: 'avg' })
-  const [q, setQ] = useState('')
-  const set = (patch) => setG({ ...g, ...patch })
-  const m = g.monster && monsterById(g.monster)
-  const found = q.trim().length >= 1 ? findMonsters(q).slice(0, 8) : []
-  const pick = (x) => { setG({ ...g, monster: x.id, name: x.name, bonus: x.init, icon: null }); setQ('') }
-  return (
-    <Sheet title="Add enemies" onClose={onClose}>
-      <label className="field"><span>Find a creature <span className="muted small">(331 from the SRD, with pictures)</span></span>
-        <input className="input" type="search" value={q} placeholder="Goblin, wolf, dragon…" onChange={(e) => setQ(e.target.value)} autoFocus aria-label="Find a creature" autoComplete="off" /></label>
-      {found.length > 0 && (
-        <ul className="mon-results" aria-label="Creatures">
-          {found.map((x) => <li key={x.id}><button className="mon-pick" onClick={() => pick(x)}><GameIcon id={x.icon} size={36} /><span className="grow"><b>{x.name}</b><small>{x.size} {x.type} · CR {x.cr} · HP {x.hp}</small></span></button></li>)}
-        </ul>
-      )}
-      {q.trim() && !found.length && <p className="muted small">No creature by that name: type your own kind below.</p>}
-      {m && <div className="mon-picked"><GameIcon id={m.icon} size={44} /><span className="grow"><b>{m.name}</b><small>CR {m.cr} · HP {m.hp} ({m.hpDice}) · initiative {signed(m.init)}{m.attacks[0] ? ` · ${m.attacks[0].name} ${signed(m.attacks[0].toHit)}` : ''}</small></span><button className="btn small ghost" onClick={() => set({ monster: null })}>✕</button></div>}
-      {m && <div className="seg" role="group" aria-label="Hit points">{[['avg', `HP ${m.hp} each`], ['roll', `Roll ${m.hpDice} each`]].map(([k, l]) => <button key={k} aria-pressed={g.hpMode === k} className={g.hpMode === k ? 'on' : ''} onClick={() => set({ hpMode: k })}>{l}</button>)}</div>}
-      <label className="field"><span>{m ? 'Name on the order' : 'Or your own kind'}</span><input className="input" value={g.name} maxLength={30} placeholder="Soldier, Goblin, Officer…" onChange={(e) => set({ name: e.target.value })} autoFocus /></label>
-      <div className="row"><span className="grow">How many</span><Stepper value={g.count} min={1} max={20} label="How many" onChange={(count) => set({ count })} /></div>
-      <div className="row"><span className="grow">Initiative bonus</span><Stepper value={g.bonus} min={-5} max={15} label="Initiative bonus" onChange={(bonus) => set({ bonus })} /></div>
-      {g.count > 1 && <label className="row toggle"><input type="checkbox" checked={g.each} onChange={(e) => set({ each: e.target.checked })} /><span>Roll initiative for each one (otherwise one roll for the group)</span></label>}
-      <LookPicker look={g} set={set} />
-      <button className="btn primary wide" disabled={!g.name.trim()} onClick={() => onAdd({ ...g, name: g.name.trim(), ...(m ? { monster: m.id, hp: m.hp, hpEach: g.hpMode === 'roll' && m.hpDice ? () => Math.max(1, rollDice(m.hpDice).total) : null } : {}) })}>Add {g.count > 1 ? `${g.count} × ` : ''}{g.name.trim() || 'enemies'}</button>
-      <p className="muted small">They join the order at once, mid-fight too. Tap their number to change it. Each one counts the damage it takes, from 0; the DM says when it falls.</p>
-    </Sheet>
-  )
-}
-
 /** One enemy: the damage it took (up with damage, down with healing), conditions, dead (the DM says), remove. */
-function EnemySheet({ c, change, onClose, kin = 1, heroes = [], hitHero }) {
+function EnemySheet({ c, change, onClose, kin = 1, targets = [], hit, mine = [] }) {
   const [n, setN] = useState('')
   const [look, setL] = useState({ icon: c.icon || null, color: c.color || null, note: c.note || '' })
   const changed = (look.icon || null) !== (c.icon || null) || (look.color || null) !== (c.color || null) || (look.note || '').trim() !== (c.note || '')
@@ -281,9 +250,11 @@ function EnemySheet({ c, change, onClose, kin = 1, heroes = [], hitHero }) {
       <h3 className="sec">Conditions</h3>
       <div className="chips">{CONDITIONS.filter((x) => x.id !== 'exhaustion').map((x) => <button key={x.id} className={`chip ${(c.conditions || []).includes(x.id) ? 'on' : ''}`} aria-pressed={(c.conditions || []).includes(x.id)} onClick={() => change((e) => toggleCondition(e, c.id, x.id))}>{x.name}</button>)}
         {(c.conditions || []).filter((id) => !CONDITIONS.some((x) => x.id === id)).map((id) => <button key={id} className="chip on" aria-pressed="true" onClick={() => change((e) => toggleCondition(e, c.id, id))}>{condName(id)} ✕</button>)}</div>
-      {c.monster && monsterById(c.monster) && <StatBlock m={monsterById(c.monster)} c={c} heroes={heroes} hitHero={hitHero} />}
+      {c.monster && creatureById(c.monster, mine) && <StatBlock m={withMods(creatureById(c.monster, mine), c.mods)} c={c} targets={targets} hit={hit} />}
+      {c.monster && !creatureById(c.monster, mine) && <p className="muted small">Loading its stat block…</p>}
+      <Adjust c={c} change={change} />
       <h3 className="sec">Look</h3>
-      <LookPicker look={look} set={(p) => setL({ ...look, ...p })} />
+      <LookFields look={look} set={(p) => setL({ ...look, ...p })} />
       <div className="row">
         <button className="btn primary grow" disabled={!changed} onClick={() => change((e) => setLook(e, c.id, look))}>Save for {c.name}</button>
         {kin > 1 && <button className="btn ghost grow" onClick={() => change((e) => setLook(e, c.id, look, { group: true }))}>Save for all {kin} {c.group}</button>}
@@ -414,7 +385,7 @@ function PartyOrder({ enc, me, room, onClose }) {
           const head = (
             <>
               <span className="init-name"><EnemyPic c={c} />{!c.monster && c.icon && <span className="e-icon" aria-hidden>{c.icon}</span>}<b>{c.name}</b>{c.id === me.id && <span className="tag-pc">you</span>}{c.dead && <span className="tag-down">fell</span>}
-                {c.kind === 'npc' && !c.dead && <span className={`tag-pc ${c.dmg ? 'hurt' : ''}`}>{c.dmg ? `${c.dmg} damage` : 'unhurt'}</span>}
+                {c.side === 'ally' && <span className="tag-ally">ally</span>}{c.kind === 'npc' && !c.dead && (c.side === 'ally' && c.hp ? <span className={`tag-pc hp ${c.dmg >= c.hp ? 'down' : c.dmg * 2 >= c.hp ? 'mid' : ''}`}>HP {Math.max(0, c.hp - (c.dmg || 0))}/{c.hp}</span> : <span className={`tag-pc ${c.dmg ? 'hurt' : ''}`}>{c.dmg ? `${c.dmg} damage` : 'unhurt'}</span>)}
                 {i && <span className={`tag-pc hp ${tone(i)}`}>{i.hp === 0 ? 'Down' : `HP ${i.hp}/${i.max}`}{i.temp ? ` +${i.temp}` : ''}</span>}</span>
               {c.note && <span className="e-note small">{c.note}</span>}
               {(i ? i.conds : (c.conditions || []).map(condName)).length > 0 && <span className="small cond-line">{(i ? i.conds : c.conditions.map(condName)).join(', ')}</span>}
@@ -424,7 +395,7 @@ function PartyOrder({ enc, me, room, onClose }) {
             </>
           )
           return (
-            <li key={c.id} className={`init-row ${c.kind} ${c.color ? `ec-${c.color}` : ''} ${enc.turn === c.id ? 'now' : ''} ${c.dead ? 'down' : ''}`}>
+            <li key={c.id} className={`init-row ${c.kind} ${c.side === 'ally' ? 'ally' : ''} ${c.color ? `ec-${c.color}` : ''} ${enc.turn === c.id ? 'now' : ''} ${c.dead ? 'down' : ''}`}>
               <span className="init-num">{c.init ?? '?'}</span>
               {i && <LiveAvatar ch={i.ch} d={i.d} size={44} myTurn={enc.turn === c.id} />}
               {i ? <button className="init-main" onClick={() => setPeek(c.charId)} aria-label={`${c.name}: HP ${i.hp} of ${i.max}. Open the sheet`}>{head}</button> : <span className="init-main">{head}</span>}
@@ -433,7 +404,7 @@ function PartyOrder({ enc, me, room, onClose }) {
         })}
       </ol>
       {room && !Object.keys(party).length && <p className="muted small">Loading the party…</p>}
-      <p className="muted small">Tap a hero for their sheet. Enemies show the damage they took.</p>
+      <p className="muted small">Tap a hero for their sheet. Enemies show the damage they took; allies fight with you.</p>
     </Sheet>
   )
 }
@@ -474,19 +445,29 @@ function PartySheet({ info, onBack, onClose }) {
 
 /** An enemy's picture: its SRD creature's icon (game-icons.net), in its color. */
 export function EnemyPic({ c, size = 24 }) {
-  const m = c.monster && monsterById(c.monster)
-  return m ? <span className="e-pic" aria-hidden><GameIcon id={m.icon} size={size} /></span> : null
+  const pic = c.pic || (c.monster && monsterById(c.monster)?.icon)
+  return pic ? <span className="e-pic" aria-hidden><GameIcon id={pic} size={size} /></span> : null
 }
 
-/** Creatures by name: starts-with first, then contains (case and accents ignored). */
-export function findMonsters(q) {
-  const t = q.trim().toLowerCase()
-  if (!t) return []
-  return [...MONSTERS.filter((m) => m.name.toLowerCase().startsWith(t)), ...MONSTERS.filter((m) => !m.name.toLowerCase().startsWith(t) && m.name.toLowerCase().includes(t))]
+/** This one creature's changes in the fight: AC, to hit, damage, max HP, and which side it fights on. */
+function Adjust({ c, change }) {
+  const [m, setM] = useState({ ac: c.mods?.ac || 0, hit: c.mods?.hit || 0, dmg: c.mods?.dmg || 0, hp: c.hp || 0, ally: c.side === 'ally' })
+  const changed = m.ac !== (c.mods?.ac || 0) || m.hit !== (c.mods?.hit || 0) || m.dmg !== (c.mods?.dmg || 0) || m.hp !== (c.hp || 0) || m.ally !== (c.side === 'ally')
+  return (
+    <details className="adjust" open={!!c.mods}>
+      <summary><b>Adjust this one</b> <span className="muted small">{c.mods ? `AC ${signed(c.mods.ac)} · to hit ${signed(c.mods.hit)} · damage ${signed(c.mods.dmg)}` : 'AC, to hit, damage, HP, side'}</span></summary>
+      <div className="row"><span className="grow">AC</span><Stepper value={m.ac} min={-10} max={10} label="AC change" onChange={(ac) => setM({ ...m, ac })} /></div>
+      <div className="row"><span className="grow">To hit</span><Stepper value={m.hit} min={-10} max={10} label="To hit change" onChange={(hit) => setM({ ...m, hit })} /></div>
+      <div className="row"><span className="grow">Damage per hit</span><Stepper value={m.dmg} min={-20} max={20} label="Damage change" onChange={(dmg) => setM({ ...m, dmg })} /></div>
+      {c.hp ? <div className="row"><span className="grow">Max HP</span><Stepper value={m.hp} min={1} max={999} label="Max HP" onChange={(hp) => setM({ ...m, hp })} /></div> : null}
+      <label className="row toggle"><input type="checkbox" checked={m.ally} onChange={(e) => setM({ ...m, ally: e.target.checked })} /><span>Fights with the party (ally)</span></label>
+      <button className="btn primary wide" disabled={!changed} onClick={() => change((e) => setSide(setMods(e, c.id, { ...m, hp: c.hp ? m.hp : null }), c.id, m.ally ? 'ally' : 'enemy'))}>Apply to {c.name}</button>
+    </details>
+  )
 }
 
-/** The runner's card for an SRD creature: its numbers, and its attacks with dice (to hit, damage), sent to a hero. */
-function StatBlock({ m, c, heroes, hitHero }) {
+/** The runner's card for a creature: its numbers, and its attacks with dice (to hit, damage), sent to a hero. */
+function StatBlock({ m, c, targets, hit }) {
   const [res, setRes] = useState(null) // { name, d20, toHit, total, crit, dmg, type, extra }
   const [sent, setSent] = useState(null)
   const attack = (a) => {
@@ -497,10 +478,12 @@ function StatBlock({ m, c, heroes, hitHero }) {
   }
   const save = (s) => { const dm = s.dice ? rollDice(s.dice) : null; setRes({ name: s.name, save: `${s.ability} save DC ${s.dc}`, dmg: dm?.total ?? null, type: s.type || '' }); setSent(null) }
   return (
-    <div className="stat-block">
-      <div className="row"><GameIcon id={m.icon} size={48} /><span className="grow"><b>{m.name}</b><small className="muted">{m.size} {m.type} · CR {m.cr} · {m.xp} XP</small></span></div>
+    <div className={`stat-block ${c.side === 'ally' ? 'ally' : ''}`}>
+      <div className="row"><GameIcon id={m.icon} size={48} /><span className="grow"><b>{m.name}</b><small className="muted">{m.size} {m.type} · CR {m.cr}{m.xp ? ` · ${m.xp} XP` : ''}{m.book ? ` · ${m.book}` : ''}</small></span></div>
       <p className="small sb-line">AC <b>{m.ac}</b> · HP <b>{Math.max(0, (c.hp || m.hp) - (c.dmg || 0))}</b>/{c.hp || m.hp} · Speed {m.speed} · Initiative {signed(m.init)}</p>
-      {m.multi && <p className="small muted">Multiattack: {m.multi} attacks a turn.</p>}
+      {m.multi > 1 && <p className="small muted">Multiattack: {m.multi} attacks a turn.</p>}
+      {m.resist && <p className="small muted">Resists / immune: {m.resist}</p>}
+      {m.notes && <p className="small sb-notes">{m.notes}</p>}
       <div className="sb-attacks">
         {m.attacks.map((a, i) => <button key={`${a.name}${i}`} className="btn small ghost" onClick={() => attack(a)}>🎲 {a.name} {signed(a.toHit)} · {a.dice} {a.type}{a.extra ? ` + ${a.extra}` : ''}</button>)}
         {(m.saves || []).map((s) => <button key={s.name} className="btn small ghost" onClick={() => save(s)}>{s.name}: {s.ability} DC {s.dc}{s.dice ? ` · ${s.dice} ${s.type}` : ''}{s.recharge ? ` (recharge ${s.recharge}–6)` : ''}</button>)}
@@ -509,8 +492,8 @@ function StatBlock({ m, c, heroes, hitHero }) {
         <div className="sb-result" role="status">
           {res.save ? <p><b>{res.name}</b>: {res.save}{res.dmg != null ? <> · <b className="mono">{res.dmg}</b> {res.type} (half on a success)</> : null}</p>
             : <p><b>{res.name}</b>: d20 {res.d20} → <b className="mono">{res.total}</b> to hit{res.crit ? ' · CRITICAL' : res.miss1 ? ' · a natural 1 misses' : ''} · <b className="mono">{res.dmg}</b> {res.type}{res.extra ? ` (incl. ${res.extra})` : ''}</p>}
-          {res.dmg != null && !res.miss1 && heroes.length > 0 && (
-            <div className="row sb-heroes">{heroes.map((h) => <button key={h.id} className="btn small" disabled={sent === h.id} onClick={() => { hitHero(h, res.dmg, res.crit); setSent(h.id) }}>{sent === h.id ? `✓ ${h.name}` : `Hits ${h.name}`}</button>)}</div>
+          {res.dmg != null && !res.miss1 && targets.length > 0 && (
+            <div className="row sb-heroes">{targets.map((h) => <button key={h.id} className="btn small" disabled={sent === h.id} onClick={() => { hit(h, res.dmg, res.crit); setSent(h.id) }}>{sent === h.id ? `✓ ${h.name}` : `Hits ${h.name}`}</button>)}</div>
           )}
         </div>
       )}

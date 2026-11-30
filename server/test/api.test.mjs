@@ -324,3 +324,33 @@ test('the fight with SRD creatures: HP stays with the runner; the log and the en
   const pv = await call(`/rooms/${room.id}/encounter`, { auth: playerKey })
   assert.equal(pv.body.data.log.length, 2); assert.equal(pv.body.data.active, false)
 })
+
+test('the table\'s own creatures: the DM and the Initiative link keep them, players can\'t; allies in a fight show their HP', async () => {
+  const { room, playerKey, dmKey } = (await call('/rooms', { method: 'POST', body: { name: 'Villains' } })).body
+  const initKey = (await call(`/rooms/${room.id}/init-link`, { method: 'POST', auth: dmKey })).body.initKey
+  const vex = { name: 'Vex <the Cruel>', side: 'enemy', ac: 17, hp: 45, init: 3, icon: 'g.cultist', attacks: [{ name: 'Whip', toHit: 6, dice: '2d6+3', type: 'slashing' }], saves: [{ name: 'Dread', ability: 'WIS', dc: 15 }], notes: 'Flees at half HP' }
+  const put = await call(`/rooms/${room.id}/creatures/my.vex12345`, { method: 'PUT', auth: dmKey, body: vex })
+  assert.equal(put.status, 200); assert.equal(put.body.creature.id, 'my.vex12345'); assert.equal(put.body.creature.name, 'Vex the Cruel')
+  assert.equal((await call(`/rooms/${room.id}/creatures/my.bram1234`, { method: 'PUT', auth: initKey, body: { name: 'Sir Bram', side: 'ally', ac: 18, hp: 52 } })).status, 200)
+  assert.equal((await call(`/rooms/${room.id}/creatures`, { auth: playerKey })).status, 403, 'players never see the DM\'s creatures')
+  assert.equal((await call(`/rooms/${room.id}/creatures/my.evil1234`, { method: 'PUT', auth: playerKey, body: vex })).status, 403)
+  assert.equal((await call(`/rooms/${room.id}/creatures/my.nope1234`, { method: 'PUT', auth: dmKey, body: { name: '' } })).status, 400)
+  assert.equal((await call(`/rooms/${room.id}/creatures/BAD`, { method: 'PUT', auth: dmKey, body: vex })).status, 404)
+  const list = await call(`/rooms/${room.id}/creatures`, { auth: initKey })
+  assert.deepEqual(list.body.creatures.map((c) => c.name).sort(), ['Sir Bram', 'Vex the Cruel'])
+  // in a fight: the ally's HP reaches players, the villain's doesn't; changes to one creature stay with the runner's copy
+  const fight = { active: true, round: 1, turn: null, seq: 2, combatants: [
+    { id: 'npc-1', kind: 'npc', group: 'Vex', name: 'Vex', init: 15, bonus: 3, dmg: 0, monster: 'my.vex12345', pic: 'g.cultist', hp: 45, mods: { ac: 2, hit: 1, dmg: 0 } },
+    { id: 'npc-2', kind: 'npc', group: 'Sir Bram', name: 'Sir Bram', init: 12, bonus: 0, dmg: 5, monster: 'my.bram1234', pic: 'g.black-knight-helm', hp: 52, side: 'ally' },
+    { id: 'npc-3', kind: 'npc', group: 'Wyrm', name: 'Wyrm', init: 9, bonus: 0, dmg: 0, monster: 'tob2.adult-boreal-dragon', pic: '<script>', hp: 212, mods: { ac: 99 } },
+  ] }
+  const f = await call(`/rooms/${room.id}/encounter`, { method: 'PUT', auth: initKey, body: { rev: 0, data: fight } })
+  assert.equal(f.status, 200)
+  const run = f.body.data.combatants
+  assert.deepEqual(run[0].mods, { ac: 2, hit: 1, dmg: 0 }); assert.equal(run[2].monster, 'tob2.adult-boreal-dragon'); assert.equal(run[2].pic, null); assert.deepEqual(run[2].mods, { ac: 10, hit: 0, dmg: 0 })
+  const pv = (await call(`/rooms/${room.id}/encounter`, { auth: playerKey })).body.data.combatants
+  assert.equal(pv[0].hp, undefined); assert.equal(pv[0].mods, undefined); assert.equal(pv[0].pic, 'g.cultist')
+  assert.equal(pv[1].side, 'ally'); assert.equal(pv[1].hp, 52)
+  assert.equal((await call(`/rooms/${room.id}/creatures/my.vex12345`, { method: 'DELETE', auth: dmKey })).status, 200)
+  assert.equal((await call(`/rooms/${room.id}/creatures`, { auth: dmKey })).body.creatures.length, 1)
+})

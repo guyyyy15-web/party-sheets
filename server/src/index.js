@@ -5,6 +5,7 @@
 
 import { cleanBuff, applyBuff, removeBuffs, BUFF_LIMITS } from '../../src/engine/buffs.js'
 import { log as logFight, LOG_MAX } from '../../src/encounter-core.js'
+import { cleanCreature, cleanMods, MAX_CREATURES, CREATURE_BYTES } from '../../src/creature-core.js'
 
 export const LIMITS = {
   roomName: 60,
@@ -127,7 +128,7 @@ async function route(req, env) {
     if (!key || !same(await sha256(`admin:${key}`), stored)) fail(403, 'wrong admin password')
     if (p === '/admin/stats' && m === 'GET') return json(await adminStats(env))
     const dm = /^\/admin\/rooms\/([A-Za-z0-9_-]+)$/.exec(p)
-    if (dm && m === 'DELETE') { await env.DB.prepare('UPDATE characters SET room_id = NULL, rev = rev + 1 WHERE room_id = ?').bind(dm[1]).run(); await env.DB.prepare('DELETE FROM encounters WHERE room_id = ?').bind(dm[1]).run(); await env.DB.prepare('DELETE FROM rooms WHERE id = ?').bind(dm[1]).run(); return json({ ok: true }) }
+    if (dm && m === 'DELETE') { await env.DB.prepare('UPDATE characters SET room_id = NULL, rev = rev + 1 WHERE room_id = ?').bind(dm[1]).run(); await env.DB.prepare('DELETE FROM encounters WHERE room_id = ?').bind(dm[1]).run(); await env.DB.prepare('DELETE FROM creatures WHERE room_id = ?').bind(dm[1]).run(); await env.DB.prepare('DELETE FROM rooms WHERE id = ?').bind(dm[1]).run(); return json({ ok: true }) }
     fail(404, 'not found')
   }
 
@@ -288,6 +289,28 @@ async function route(req, env) {
     const initKey = randomKey()
     await env.DB.prepare('UPDATE rooms SET init_hash = ?, updated_at = ? WHERE id = ?').bind(await sha256(initKey), Date.now(), room.id).run()
     return json({ initKey }, 201)
+  }
+  // ── the DM's own creatures (villains, NPC allies): the DM or the Initiative link reads and writes them
+  const cr = /^\/rooms\/([A-Za-z0-9_-]+)\/creatures(?:\/(my\.[a-z0-9]{4,24}))?$/.exec(p)
+  if (cr) {
+    const { room, role } = await roleIn(env, req, cr[1])
+    if (role !== 'dm' && role !== 'init') fail(403, 'DM only')
+    if (!cr[2] && m === 'GET') {
+      const rows = (await env.DB.prepare('SELECT data FROM creatures WHERE room_id = ? ORDER BY updated_at DESC').bind(room.id).all()).results
+      return json({ creatures: rows.map((r) => JSON.parse(r.data)) })
+    }
+    if (cr[2] && m === 'PUT') {
+      const c = cleanCreature({ ...(await readJson(req, CREATURE_BYTES + 512)), id: cr[2] })
+      if (!c) fail(400, 'not a creature')
+      const text = JSON.stringify(c)
+      if (text.length > CREATURE_BYTES) fail(413, 'creature too large')
+      const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM creatures WHERE room_id = ? AND id != ?').bind(room.id, cr[2]).first('n')
+      if (n >= MAX_CREATURES) fail(413, 'too many creatures')
+      await env.DB.prepare('INSERT INTO creatures (room_id, id, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (room_id, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at').bind(room.id, cr[2], text, Date.now()).run()
+      return json({ creature: c })
+    }
+    if (cr[2] && m === 'DELETE') { await env.DB.prepare('DELETE FROM creatures WHERE room_id = ? AND id = ?').bind(room.id, cr[2]).run(); return json({ ok: true }) }
+    fail(405, 'method not allowed')
   }
   const em = /^\/rooms\/([A-Za-z0-9_-]+)\/encounter(\/initiative|\/claim)?$/.exec(p)
   if (em) {
@@ -485,7 +508,7 @@ function partySheet(data) {
 /** Players see enemies with their damage count and look (the table's), never the claims. */
 function hideEnemies(enc) {
   if (!enc) return enc
-  return { ...enc, combatants: enc.combatants.map((c) => (c.kind !== 'npc' ? c : { id: c.id, kind: 'npc', name: c.name, group: c.group, init: c.init, bonus: c.bonus, dmg: c.dmg || 0, dead: !!c.dead, conditions: c.conditions || [], icon: c.icon || null, color: c.color || null, note: c.note || null, monster: c.monster || null })), claims: undefined }
+  return { ...enc, combatants: enc.combatants.map((c) => (c.kind !== 'npc' ? c : { id: c.id, kind: 'npc', name: c.name, group: c.group, init: c.init, bonus: c.bonus, dmg: c.dmg || 0, dead: !!c.dead, conditions: c.conditions || [], icon: c.icon || null, color: c.color || null, note: c.note || null, monster: c.monster || null, pic: c.pic || null, ...(c.side === 'ally' ? { side: 'ally', hp: c.hp ?? null } : {}) })), claims: undefined }
 }
 const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null)
 /** Only the known fields, in range: the encounter is shown to every player of the group. */
@@ -503,7 +526,9 @@ function cleanEncounter(e) {
       color: ['red', 'orange', 'gold', 'green', 'teal', 'blue', 'violet', 'gray'].includes(c.color) ? c.color : null,
       note: typeof c.note === 'string' && c.note.trim() ? c.note.trim().slice(0, 40) : null,
       // an SRD creature: its id (the picture and attacks), its HP (the runner's only: players never get it)
-      monster: typeof c.monster === 'string' && /^[a-z0-9-]{1,60}$/.test(c.monster) ? c.monster : null, hp: int(c.hp, 0, 9999),
+      // a creature: SRD id, a book's (`tob2.…`) or the DM's own (`my.…`); its HP (the runner's only, unless an ally)
+      monster: typeof c.monster === 'string' && /^[a-z0-9.-]{1,80}$/.test(c.monster) ? c.monster : null, hp: int(c.hp, 0, 9999),
+      pic: typeof c.pic === 'string' && /^g\.[a-z0-9-]{1,40}$/.test(c.pic) ? c.pic : null, ...(c.side === 'ally' ? { side: 'ally' } : {}), ...(cleanMods(c.mods) ? { mods: cleanMods(c.mods) } : {}),
       conditions: Array.isArray(c.conditions) ? c.conditions.filter((x) => typeof x === 'string').slice(0, 20).map((x) => x.slice(0, 20)) : [] }
   })
   const ids = new Set(combatants.map((c) => c.id))

@@ -2,7 +2,8 @@
 // room; the initiative manager (the Initiative link or the DM) changes it, players send their own initiative roll.
 //   { active, round, turn: combatant id | null, seq, combatants: [Combatant] }
 //   Combatant: { id, kind: 'pc' | 'npc', name, init: number | null, bonus, group?, charId?, dmg?,
-//                conditions?: [condition id], dead?: bool, icon?, color?, note? }  (no AC: Guy, 2026-11-25)
+//                conditions?: [condition id], dead?: bool, icon?, color?, note?, monster?, pic?, hp?, side?: 'ally', mods?: { ac, hit, dmg } }
+//   (no AC for players to see: Guy, 2026-11-25; the runner sees a creature's AC in its stat block)
 //   An enemy's look (icon, color, note) is set by the runner and seen by everyone, to tell enemies apart.
 //   claims: [{ id, by, byName, target, amount, label, at }] = damage players reported, waiting for the runner
 //   auto: true = players' damage to enemies is applied at once (no waiting)
@@ -50,10 +51,12 @@ export function setLook(enc, id, look, { group = false } = {}) {
 }
 
 /**
- * monster: an SRD creature id (src/content/monsters.js): its picture, attacks and HP for the runner. hp: each one's
- * hit points (the runner sees them, players never do); hpEach: a function giving one creature's HP (rolled) instead.
+ * monster: a creature id (SRD, a book's `tob2.…`, or the DM's own `my.…`): its attacks and HP for the runner; pic: its
+ * picture (a game-icons id, so players' phones need no bestiary). hp: each one's hit points (the runner sees them, players
+ * never do, except for allies); hpEach: a function giving one creature's HP (rolled) instead. side 'ally': fights with
+ * the party (players see its HP; the runner's attacks for it hit enemies).
  */
-export function addGroup(enc, { name, count = 1, bonus = 0, each = false, roll = d20, icon = null, color = null, note = null, monster = null, hp = null, hpEach = null }) {
+export function addGroup(enc, { name, count = 1, bonus = 0, each = false, roll = d20, icon = null, color = null, note = null, monster = null, hp = null, hpEach = null, side = 'enemy', pic = null }) {
   const base = String(name || 'Enemy').trim().slice(0, 30) || 'Enemy'
   const n = Math.max(1, Math.min(20, num(count, 1)))
   const already = enc.combatants.filter((c) => c.group === base).length
@@ -61,7 +64,7 @@ export function addGroup(enc, { name, count = 1, bonus = 0, each = false, roll =
   for (let i = 0; i < n && enc.combatants.length < MAX_COMBATANTS; i++) {
     enc.seq = (enc.seq || 0) + 1
     const label = n === 1 && already === 0 ? base : `${base} ${already + i + 1}`
-    enc.combatants.push({ id: `npc-${enc.seq}`, kind: 'npc', group: base, name: label, bonus: num(bonus), init: each ? roll() + num(bonus) : groupInit, dmg: 0, conditions: [], ...cleanLook({ icon, color, note }), ...(monster ? { monster } : {}), ...(hpEach || hp ? { hp: num(hpEach ? hpEach() : hp) } : {}) })
+    enc.combatants.push({ id: `npc-${enc.seq}`, kind: 'npc', group: base, name: label, bonus: num(bonus), init: each ? roll() + num(bonus) : groupInit, dmg: 0, conditions: [], ...cleanLook({ icon, color, note }), ...(monster ? { monster } : {}), ...(pic ? { pic } : {}), ...(side === 'ally' ? { side: 'ally' } : {}), ...(hpEach || hp ? { hp: num(hpEach ? hpEach() : hp) } : {}) })
   }
   return enc
 }
@@ -134,22 +137,37 @@ export function endFight(enc) { enc.active = false; enc.endedAt = Date.now(); en
  */
 export function recap(enc) {
   const by = new Map(enc.combatants.map((c) => [c.id, c]))
-  const heroes = new Map(enc.combatants.filter((c) => c.kind === 'pc').map((c) => [c.id, { id: c.id, charId: c.charId, name: c.name, dealt: 0, biggest: 0, biggestOn: null, crits: 0, felled: 0, healed: 0, taken: 0 }]))
+  // the party: players, and NPC allies who fought with them
+  const heroes = new Map(enc.combatants.filter((c) => c.kind === 'pc' || c.side === 'ally').map((c) => [c.id, { id: c.id, charId: c.charId, name: c.name, ...(c.kind === 'npc' ? { ally: true, pic: c.pic || null, monster: c.monster || null } : {}), dealt: 0, biggest: 0, biggestOn: null, crits: 0, felled: 0, healed: 0, taken: 0 }]))
   for (const e of enc.log || []) {
     const h = heroes.get(e.by)
     if (e.t === 'dmg' && h) { h.dealt += e.amount; if (e.amount > h.biggest) { h.biggest = e.amount; h.biggestOn = by.get(e.target)?.name || null } if (e.crit) h.crits++ }
     if (e.t === 'heal' && h) h.healed += e.amount
     if (e.t === 'fell' && h) h.felled++
-    if (e.t === 'hit-pc' && heroes.get(e.target)) heroes.get(e.target).taken += e.amount
+    if ((e.t === 'hit-pc' || e.t === 'dmg') && heroes.get(e.target)) heroes.get(e.target).taken += e.amount
   }
   const list = [...heroes.values()]
   const top = (k) => list.filter((h) => h[k] > 0).sort((a, b) => b[k] - a[k])[0] || null
-  const enemies = enc.combatants.filter((c) => c.kind === 'npc')
+  const enemies = enc.combatants.filter((c) => c.kind === 'npc' && c.side !== 'ally')
   return {
     rounds: enc.round || 1, heroes: list.sort((a, b) => b.dealt - a.dealt),
     enemies: enemies.length, fallen: enemies.filter((c) => c.dead).length, totalDealt: list.reduce((t, h) => t + h.dealt, 0),
     mvp: top('dealt'), biggest: top('biggest'), healer: top('healed'), tank: top('taken'), crits: list.reduce((t, h) => t + h.crits, 0),
   }
+}
+/** This one creature's changes in the fight (AC, to hit, damage; HP max): only the runner sees them. */
+export function setMods(enc, id, { ac = 0, hit = 0, dmg = 0, hp } = {}) {
+  const c = enc.combatants.find((x) => x.id === id)
+  if (!c || c.kind !== 'npc') return enc
+  const m = { ac: num(ac), hit: num(hit), dmg: num(dmg) }
+  if (m.ac || m.hit || m.dmg) c.mods = m; else delete c.mods
+  if (hp != null && num(hp) > 0) c.hp = num(hp)
+  return enc
+}
+export function setSide(enc, id, side) {
+  const c = enc.combatants.find((x) => x.id === id)
+  if (c?.kind === 'npc') { if (side === 'ally') c.side = 'ally'; else delete c.side }
+  return enc
 }
 export function toggleCondition(enc, id, cond) {
   const c = enc.combatants.find((x) => x.id === id)
@@ -182,16 +200,17 @@ export function applyClaim(enc, claimId, amount) {
 }
 export function dropClaim(enc, claimId) { enc.claims = (enc.claims || []).filter((c) => c.id !== claimId); return enc }
 export function setAuto(enc, on) { enc.auto = !!on; return enc }
-/** Who a player can attack: enemies still standing first, then everyone else but them. */
+/** Who a player can attack: enemies still standing first, then everyone else (allies, players) but them. */
 export function targetsFor(enc, meId) {
   const list = order(enc).filter((c) => c.id !== meId && !c.dead)
-  return [...list.filter((c) => c.kind === 'npc'), ...list.filter((c) => c.kind !== 'npc')]
+  const foe = (c) => c.kind === 'npc' && c.side !== 'ally'
+  return [...list.filter(foe), ...list.filter((c) => !foe(c))]
 }
 
 /** What the players' screens get: enemies with their damage count and look; nothing the runner keeps to itself. */
 export function forPlayers(enc) {
   if (!enc) return enc
-  return { ...enc, claims: undefined, combatants: enc.combatants.map((c) => (c.kind === 'npc' ? { id: c.id, kind: 'npc', name: c.name, group: c.group, init: c.init, bonus: c.bonus, dmg: c.dmg || 0, dead: !!c.dead, conditions: c.conditions || [], icon: c.icon || null, color: c.color || null, note: c.note || null, monster: c.monster || null } : c)) }
+  return { ...enc, claims: undefined, combatants: enc.combatants.map((c) => (c.kind === 'npc' ? { id: c.id, kind: 'npc', name: c.name, group: c.group, init: c.init, bonus: c.bonus, dmg: c.dmg || 0, dead: !!c.dead, conditions: c.conditions || [], icon: c.icon || null, color: c.color || null, note: c.note || null, monster: c.monster || null, pic: c.pic || null, ...(c.side === 'ally' ? { side: 'ally', hp: c.hp ?? null } : {}) } : c)) }
 }
 /** Where a combatant is in the order (1-based), and how many turns until theirs. */
 export function placeOf(enc, id) {

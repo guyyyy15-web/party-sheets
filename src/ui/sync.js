@@ -79,6 +79,10 @@ export const sendBuff = (r, casterCh, targetId, buff) => api(`/rooms/${r.id}/cha
 /** The caster's concentration ended (or "End"): take their buffs off a target. */
 export const endBuffs = (r, casterCh, targetId, { spell, conc = true } = {}) => api(`/rooms/${r.id}/characters/${targetId}/buffs?from=${encodeURIComponent(casterCh.id)}${conc ? '&conc=1' : ''}${spell ? `&spell=${encodeURIComponent(spell)}` : ''}`, { method: 'DELETE', key: r.playerKey || roomKey(r), owner: keyOf(casterCh) })
 /** HP / conditions / death saves of a character, by the DM or the initiative runner. */
+// the table's own creatures (villains, NPC allies): the DM or the Initiative link
+export const fetchCreatures = (r) => api(`/rooms/${r.id}/creatures`, { key: runKey(r) }).then((j) => j.creatures || [])
+export const putCreature = (r, c) => api(`/rooms/${r.id}/creatures/${c.id}`, { method: 'PUT', key: runKey(r), body: c }).then((j) => j.creature)
+export const deleteCreature = (r, id) => api(`/rooms/${r.id}/creatures/${id}`, { method: 'DELETE', key: runKey(r) })
 export const runnerPatch = (r, charId, state) => api(`/rooms/${r.id}/characters/${charId}`, { method: 'PATCH', key: runKey(r), body: { state } })
 
 /** The room as its members see it: the DM gets every full sheet, a player gets the party list. */
