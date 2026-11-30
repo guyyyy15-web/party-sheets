@@ -250,3 +250,20 @@ test('audit fixes: Poisoner needs only level 4, Arcane Trickster cantrips, Wind 
   const st = derive(make({ classId: 'sorcerer', level: 18, speciesId: 'human', subclassId: 'storm-sorcery' }))
   assert.ok(st.immunities.includes('lightning') && !st.resistances.includes('lightning'))
 })
+
+test('changes after the hero is made: your own score change and skill edits, with their sources', () => {
+  const base = { ...newCharacter(), classId: 'fighter', speciesId: 'dwarf', backgroundId: 'soldier', level: 5, scoreMethod: 'standard',
+    scores: { STR: 15, DEX: 14, CON: 13, INT: 12, WIS: 10, CHA: 8 }, choices: { 'class.skills': ['perception', 'survival'], 'background.abilities': { mode: '2-1', plus2: 'STR', plus1: 'CON' } } }
+  const d0 = derive(base)
+  assert.equal(d0.scores.STR.total, 17)
+  const d = derive({ ...base, scoreBonus: { STR: 2, INT: -3 }, skillEdits: { perception: 'none', stealth: 'prof', athletics: 'expertise' } })
+  assert.equal(d.scores.STR.total, 19); assert.equal(d.mod.STR, 4)
+  assert.ok(d.scores.STR.sources.some((s) => s.label === 'Your change' && s.value === 2))
+  assert.equal(d.scores.INT.total, 9)
+  const sk = (id) => d.skills.find((s) => s.id === id)
+  assert.equal(sk('perception').prof, false) // from the class, removed by you
+  assert.equal(sk('stealth').prof, true); assert.deepEqual(sk('stealth').sources, ['Added by you'])
+  assert.equal(sk('athletics').expertise, true); assert.equal(sk('athletics').value, 4 + 2 * 3) // STR 19 → +4, prof +3 at level 5
+  assert.equal(d.passivePerception, 10 + d.mod.WIS)
+  assert.equal(derive({ ...base, scoreBonus: { STR: 20 } }).scores.STR.total, 30) // never above 30
+})
