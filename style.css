@@ -803,3 +803,27 @@ button.fight-banner { flex-direction: row; align-items: center; min-height: 48px
 .edit-skills .seg.tight { margin: 0; gap: 4px; flex-wrap: nowrap; }
 .edit-skills .seg.tight button { flex: none; width: 44px; padding: 0; font-size: 13px; }
 .edit-skills .sk-total { min-width: 2.2em; text-align: end; }
+/* the DM's creatures (creatures.jsx): search rows with a ✎, the builder, allies, per-creature changes */
+.mon-row { display: flex; gap: 6px; align-items: stretch; } .mon-row .mon-pick { flex: 1; min-width: 0; } .mon-edit { min-width: 44px; min-height: 44px; flex: none; }
+.mon-pick b { overflow-wrap: anywhere; }
+.mon-book { display: inline-block; margin-inline-start: 4px; padding: 0 5px; border-radius: 5px; border: 1px solid var(--line); font: 600 11px var(--mono); }
+.tag-ally { margin-inline-start: 6px; font-size: 11px; padding: 1px 6px; border-radius: 6px; border: 1px solid color-mix(in srgb, #5fae7a 60%, transparent); color: color-mix(in srgb, #5fae7a 55%, var(--text)); }
+.init-row.npc.ally { --ec: #5fae7a; }
+.ce-head { align-items: flex-end; gap: 10px; } .ce-head .field { margin: 0; }
+.ce-pic { width: 64px; height: 64px; flex: none; border-radius: 14px; border: 1px solid var(--line); background: var(--panel-2); color: #e8a08f; display: grid; place-items: center; }
+.ce-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 6px; margin: 10px 0; max-height: 40vh; max-height: 40dvh; overflow-y: auto; }
+.ce-pics button { min-height: 48px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); display: grid; place-items: center; }
+.ce-pics button.on { border-color: var(--accent); }
+.ce-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; } .ce-grid.two { grid-template-columns: 1fr 1fr; }
+.ce-grid label, .ce-attack label { display: grid; gap: 2px; font-size: 13px; color: var(--muted); min-width: 0; }
+.ce-grid .input, .ce-attack .input { width: 100%; min-width: 0; }
+.ce-attack { display: grid; grid-template-columns: repeat(3, 1fr) 44px; gap: 6px 8px; align-items: end; padding: 8px 10px; margin: 6px 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+.ce-attack > .input.grow { grid-column: 1 / -2; }
+.ce-attack:has(select) { grid-template-columns: repeat(4, 1fr) 44px; }
+.ce-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .ce-quick .btn { display: grid; text-align: start; min-height: 56px; padding: 6px 10px; } .ce-quick small { color: var(--muted); font-weight: 400; }
+.adjust { margin: 10px 0; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; background: var(--panel-2); }
+.adjust summary { min-height: 44px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; cursor: pointer; }
+.sb-notes { white-space: pre-wrap; }
+.recap-ally { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: #2f6b4f; color: #f1e6d2; flex: none; }
+.credits a { color: var(--accent); }
+.stat-block.ally .gi, .init-row.ally .e-pic { color: #7cc896; }

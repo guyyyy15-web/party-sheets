@@ -23,7 +23,7 @@ if (process.argv[1].endsWith('build.mjs')) {
   const js3d = await bundle3d()
   writeFileSync('dice3d.js', js3d)
   // The service worker's cache name follows the content, so every release replaces the old files on the phone.
-  const files = ['index.html', 'style.css', 'app.js', 'dice3d.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png']
+  const files = ['index.html', 'style.css', 'app.js', 'dice3d.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'bestiary.json']
   const hash = createHash('sha256')
   for (const f of files) hash.update(readFileSync(f))
   const sw = readFileSync('sw.js', 'utf8').replace(/const VERSION = '[^']*'/, `const VERSION = 'ps-${hash.digest('hex').slice(0, 10)}'`)

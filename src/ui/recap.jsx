@@ -4,7 +4,11 @@ import React, { useState } from 'react'
 import { recap } from '../encounter-core.js'
 import { avatarUri } from '../engine/avatar.js'
 import { AvatarImg } from './avatar.jsx'
+import { GameIcon } from './common.jsx'
+import { ICONS } from '../content/icons-data.js'
 
+// an NPC ally has its creature's picture instead of an avatar
+const allyUri = (h) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-64 -64 640 640"><rect x="-64" y="-64" width="640" height="640" fill="#2f6b4f"/><g color="#f1e6d2" style="color:#f1e6d2">${ICONS[h.pic] || ''}</g></svg>`)}`
 const heroCh = (party, h) => party?.find((p) => p.id === h.charId)?.data || { id: h.charId, name: h.name }
 
 export function RecapCard({ enc, party }) {
@@ -19,7 +23,7 @@ export function RecapCard({ enc, party }) {
       <ul className="recap-heroes">
         {r.heroes.map((h) => (
           <li key={h.id}>
-            <AvatarImg ch={heroCh(party, h)} size={40} />
+            {h.ally ? <span className="recap-ally" aria-hidden><GameIcon id={h.pic || 'g.black-knight-helm'} size={28} /></span> : <AvatarImg ch={heroCh(party, h)} size={40} />}
             <span className="grow"><b>{h.name}</b><small>{[h.dealt && `${h.dealt} dealt`, h.biggest && `best hit ${h.biggest}`, h.crits && `${h.crits} crit${h.crits > 1 ? 's' : ''}`, h.felled && `${h.felled} felled`, h.healed && `${h.healed} healed`, h.taken && `${h.taken} taken`].filter(Boolean).join(' · ') || 'kept watch'}</small></span>
           </li>
         ))}
@@ -44,7 +48,7 @@ export async function shareRecap(enc, party) {
   const r = recap(enc)
   const W = 1080, rows = r.heroes.slice(0, 6), H = 520 + rows.length * 130
   const hi = highlights(r)
-  const avatars = await Promise.all(rows.map((h) => toPng(avatarUri(heroCh(party, h)), 200)))
+  const avatars = await Promise.all(rows.map((h) => toPng(h.ally ? allyUri(h) : avatarUri(heroCh(party, h)), 200)))
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
     <rect width="${W}" height="${H}" fill="#16110e"/><rect x="24" y="24" width="${W - 48}" height="${H - 48}" rx="36" fill="#211915" stroke="#d6a548" stroke-width="4"/>
     <text x="${W / 2}" y="130" text-anchor="middle" font-family="Georgia, serif" font-size="64" font-weight="700" fill="#f1e6d2">The fight is over</text>
